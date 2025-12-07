@@ -15,50 +15,62 @@ class General(commands.Cog):
         
         await message.edit(content=f"Pong! :ping_pong:\nLatency: {round(self.bot.latency * 1000)}ms\nAPI: {round((end_time - start_time) * 1000)}ms")
 
+    @commands.command()
+    async def help(self, ctx):
+        """Show the help menu."""
         embed = discord.Embed(
             title="💎 Crypto Trade Terminal",
-            description="Real-time cryptocurrency tracking.",
-            color=discord.Color.dark_theme()
+            description="Advanced real-time portfolio tracking and market analysis.",
+            color=discord.Color.from_rgb(0, 168, 255) # Premium Blue
         )
         
         embed.set_thumbnail(url=self.bot.user.avatar.url if self.bot.user.avatar else None)
+        embed.set_image(url="https://i.imgur.com/8Q9Z5lH.png") # Placeholder banner
         
+        # 🛡️ Portfolio & Security
         embed.add_field(
-            name="🛠 System", 
-            value="`.ping` - Latency Check\n`.help` - Command List", 
+            name="🛡️ Portfolio & Security",
+            value=(
+                "**`.portfolio`** - View your total net worth (Stocks + Crypto)\n"
+                "**`.add <sym> <qty>`** - Manually add positions (e.g. `.add AAPL 10`)\n"
+                "**`.remove <sym> <qty>`** - Remove positions\n"
+                "**`.connect`** - Securely link Crypto Wallets or learn Stock tracking\n"
+                "**`.privacy`** - Toggle visibility of your Stocks/Crypto (Public/Private)\n"
+                "**`.clearpf`** - Reset your entire tracker"
+            ),
             inline=False
         )
+
+        # 📊 Market Intelligence
         embed.add_field(
-            name="📊 Market", 
-            value="`.price <coin>` - Real-time Data (e.g. `.price BTC`)\n`.chart <coin>` - Candle Chart", 
+            name="📊 Market Intelligence",
+            value=(
+                "**`.price <sym>`** - Live price & market state (e.g. `.price BTC`)\n"
+                "**`.chart <sym> [period]`** - View professional candle charts\n"
+                "**`.news <sym>`** - Latest headlines for any asset"
+            ),
             inline=False
         )
+
+        # 🚨 Tools & utilities
         embed.add_field(
-             name="💼 Portfolio Tracker",
-             value=(
-                 "`.add <symbol> <qty>` - Add to tracker (e.g. `.add TSLA 2`)\n"
-                 "`.remove <symbol> <qty>` - Remove from tracker\n"
-                 "`.portfolio` - View real-time value of your assets\n"
-                 "`.connect` - Connect Wallets (Crypto) or Accounts\n"
-                 "`.clearpf` - Reset your portfolio"
-             ),
-             inline=False
+            name="🚨 Pro Tools",
+            value=(
+                "**`.alert <sym> > <price>`** - Set DM price alerts (e.g. `.alert SOL > 150`)\n"
+                "**`.alerts`** - Manage active price monitors\n"
+                "**`.calc <entry> <exit> <amt>`** - Calculate PnL instantly\n"
+                "**`.gas`** - Check Ethereum gas fees"
+            ),
+            inline=False
         )
-        
-        embed.set_footer(text="Crypto Trade Terminal • v1.0")
+
+        embed.set_footer(text="Trade Terminal • v2.0 • Data provided by Yahoo Finance & On-Chain")
         
         await ctx.send(embed=embed)
 
     @commands.command()
     async def gas(self, ctx):
         """Check current crypto gas fees."""
-        # Simple heuristic or static message since we don't have an API key for Etherscan in this env context
-        # Ideally we would fetch from https://api.etherscan.io/api?module=gastracker&action=gasoracle
-        # But let's check if we can get it via a public no-auth endpoint or scrape.
-        # For reliability without keys, we might fallback to just a "Check here" or rough estimate?
-        # Actually, let's use a free public aggregated endpoint if available.
-        # Beaconcha.in usually has one.
-        
         await ctx.send("⛽ **Gas Tracker**\nFetching live data capability is currently limited without API keys.\n\n**Estimates:**\n🟢 Low: ~15 gwei\n🟡 Avg: ~20 gwei\n🔴 High: ~30 gwei")
 
     @commands.command()
