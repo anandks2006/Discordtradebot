@@ -65,86 +65,172 @@ class Portfolio(commands.Cog):
         
         await msg.edit(content="", embed=embed)
 
+    @commands.command()
+    async def privacy(self, ctx, category: str = None, status: str = None):
+        """
+        Configure privacy settings for your portfolio.
+        Usage: .privacy [category] [status]
+        Categories: stocks, crypto
+        Status: public, private
+        Example: .privacy stocks private
+        """
+        if not category or not status:
+             settings = await db_manager.get_privacy_settings(ctx.author.id)
+             embed = discord.Embed(title="🔒 Privacy Settings", color=discord.Color.blue())
+             embed.description = (
+                 f"**Stocks Public:** {'✅' if settings['stocks_public'] else '❌'}\n"
+                 f"**Crypto Public:** {'✅' if settings['crypto_public'] else '❌'}\n\n"
+                 "To change settings:\n"
+                 "`.privacy stocks public`\n"
+                 "`.privacy crypto private`"
+             )
+             await ctx.send(embed=embed)
+             return
+        
+        category = category.lower()
+        status = status.lower()
+        is_public = (status == "public")
+        
+        if category in ["stock", "stocks"]:
+            await db_manager.update_privacy_settings(ctx.author.id, stocks_public=is_public)
+            await ctx.send(f"✅ **Stocks** are now **{'Public' if is_public else 'Private'}**.")
+        elif category in ["crypto", "cryptos"]:
+            await db_manager.update_privacy_settings(ctx.author.id, crypto_public=is_public)
+            await ctx.send(f"✅ **Crypto** is now **{'Public' if is_public else 'Private'}**.")
+        else:
+            await ctx.send("❌ Invalid category. Use `stocks` or `crypto`.")
+
     @commands.command(aliases=['pf'])
     async def portfolio(self, ctx):
         """View your portfolio value based on real-time data."""
         pf = await db_manager.get_portfolio(ctx.author.id)
+        wallets = await db_manager.get_wallets(ctx.author.id)
         
-        if not pf:
+        if not pf and not wallets:
             embed = discord.Embed(
                 title="📂 Portfolio Empty",
-                description="You aren't tracking any assets. Use `.add <symbol> <qty>` to start tracking!",
+                description="You aren't tracking any assets. Use `.add <symbol> <qty>` or `.connect` to start tracking!",
                 color=discord.Color.light_grey()
             )
             await ctx.send(embed=embed)
             return
 
-        msg = await ctx.send("🔄 Fetching real-time data for your portfolio...")
+        # Check Privacy
+        settings = await db_manager.get_privacy_settings(ctx.author.id)
+        is_dm = isinstance(ctx.channel, discord.DMChannel)
+        
+        # Determine strictness
+        # If not in DM, check flags.
+        show_stocks = True
+        show_crypto = True 
+        
+        if not is_dm:
+            if not settings['stocks_public']:
+                show_stocks = False
+            if not settings['crypto_public']:
+                show_crypto = False
+                
+        # If everything is hidden, send to DM
+        if not is_dm and not show_stocks and not show_crypto:
+            try:
+                await ctx.author.send("🔄 Fetching your portfolio...")
+                # Recursively call or duplicate logic for DM ctx?
+                # Easier: Just force DM context virtually or handle display here.
+                # Let's handle display here, but target `ctx.author` for sending.
+                target_dest = ctx.author
+                await ctx.send(f"🔒 Sent your portfolio to DMs. Use `.privacy` to change settings.", delete_after=10)
+                # We need to treat flags as True since we are sending to DM
+                show_stocks = True
+                show_crypto = True
+            except discord.Forbidden:
+                await ctx.send("❌ I cannot DM you. Please enable DMs or make your portfolio public.")
+                return
+        else:
+            target_dest = ctx.channel
+            if not is_dm:
+                await ctx.send("🔄 Fetching real-time data...", delete_after=5)
 
+        # Prepare Data
         # Extract symbols
         symbols = [item['symbol'] for item in pf]
-        
-        # Batch fetch prices
-        # Note: get_prices_batch returns a dict keyed by symbol (and ticker)
         realtime_data = await data_fetcher.get_prices_batch(symbols)
         
         total_value = 0
         description_lines = []
         
+        # Build Portfolio List (Stocks/Assets manually added)
+        if show_stocks:
+             for item in pf:
+                sym = item['symbol']
+                qty = item['quantity']
+                data = realtime_data.get(sym)
+                
+                # Check if it's crypto (simple heuristic or separation needed?)
+                # user requested separation. 
+                # Currently DB mixes them. We can heuristic check "-USD" or just use the settings generally.
+                # Ideally we separate by type in DB, but for now let's assume 'pf' items are "Stocks" mostly or user managed.
+                # The user said "keep their crypto public but stocks public" (sic).
+                # Implementation: The DB `portfolios` table contains Manual entries. `user_wallets` contains connected wallets.
+                # Let's treat Manual Entries as "Stocks/Manual" (controlled by stocks_public)
+                # and Wallets as "Crypto/Wallets" (controlled by crypto_public).
+                # Exception: Manual crypto entries (like BTC manually added).
+                # We will stick to: Manual Entries -> 'Stocks' Setting (or General), Wallets -> 'Crypto' Setting.
+                
+                if data:
+                    price = data['price']
+                    value = price * qty
+                    total_value += value
+                    
+                    change_emoji = "📈" if data['change'] >= 0 else "📉"
+                    price_str = f"${price:,.2f}" if price >= 0.01 else f"${price:.6f}"
+                    value_str = f"${value:,.2f}"
+                    
+                    line = (
+                        f"**{sym}** (x{qty:g})\n"
+                        f"Price: `{price_str}` • Value: `{value_str}` {change_emoji}"
+                    )
+                    description_lines.append(line)
+                else:
+                    description_lines.append(f"**{sym}** (x{qty:g})\n⚠️ Could not fetch price.")
+        elif pf:
+             description_lines.append(f"**{len(pf)} Positions Hidden** (Private)")
+
+        # Build Wallet List
+        wallet_lines = []
+        if show_crypto:
+             if wallets:
+                for w in wallets:
+                    addr = w['address']
+                    masked = f"{addr[:6]}...{addr[-4:]}"
+                    wallet_lines.append(f"**{w['wallet_type'].upper()}**: `{masked}`")
+        elif wallets:
+             wallet_lines.append("**Wallets Hidden** (Private)")
+             
+        # Create Embed
         embed = discord.Embed(title=f"📈 {ctx.author.display_name}'s Portfolio", color=discord.Color.blurple())
         embed.set_thumbnail(url=ctx.author.avatar.url if ctx.author.avatar else None)
         
-        for item in pf:
-            sym = item['symbol']
-            qty = item['quantity']
-            
-            # Find data
-            data = realtime_data.get(sym)
-            
-            if data:
-                price = data['price']
-                value = price * qty
-                total_value += value
-                
-                change_emoji = "📈" if data['change'] >= 0 else "📉"
-                price_str = f"${price:,.2f}" if price >= 0.01 else f"${price:.6f}"
-                value_str = f"${value:,.2f}"
-                
-                line = (
-                    f"**{sym}** (x{qty:g})\n"
-                    f"Price: `{price_str}` • Value: `{value_str}` {change_emoji}"
-                )
-                description_lines.append(line)
-            else:
-                # Could not fetch data
-                description_lines.append(f"**{sym}** (x{qty:g})\n⚠️ Could not fetch price.")
-                
-        # Split into chunks if too long
         full_desc = "\n\n".join(description_lines)
-        if len(full_desc) > 4000:
-             full_desc = full_desc[:3997] + "..."
-             
+        if len(full_desc) > 2000:
+             full_desc = full_desc[:1997] + "..."
+        if not full_desc:
+            full_desc = "No manual positions."
+            
         embed.description = full_desc
-        embed.add_field(name="💰 Total Portfolio Value", value=f"**${total_value:,.2f}**", inline=False)
+        
+        if wallet_lines:
+             embed.add_field(name="🔗 Wallets", value="\n".join(wallet_lines), inline=False)
+             
+        embed.add_field(name="💰 Total Value (Manual)", value=f"**${total_value:,.2f}**", inline=False)
         embed.set_footer(text="Values based on real-time market data.")
         embed.timestamp = discord.utils.utcnow()
         
-        # Attach the interactive view
+        # Interactive View (Restricted to Owner)
         from utils import ui
         view = ui.PortfolioView(ctx.author.id, pf)
         view.add_tickers()
         
-        # Add connected wallets to the display
-        wallets = await db_manager.get_wallets(ctx.author.id)
-        if wallets:
-            wallet_text = ""
-            for w in wallets:
-                addr = w['address']
-                masked = f"{addr[:6]}...{addr[-4:]}"
-                wallet_text += f"**{w['wallet_type'].upper()}**: `{masked}`\n"
-            embed.add_field(name="🔗 Connected Wallets", value=wallet_text, inline=False)
-
-        await msg.edit(content="", embed=embed, view=view)
+        await target_dest.send(embed=embed, view=view)
 
     @commands.command()
     async def clearpf(self, ctx):
