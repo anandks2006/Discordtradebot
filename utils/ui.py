@@ -82,13 +82,15 @@ class ChartTypeButton(discord.ui.Button):
         
         await interaction.message.edit(embed=embed, file=file, view=self.view_ref)
 
+
 class ChartView(discord.ui.View):
-    def __init__(self, symbol, period="1mo", interval="1d", chart_type="candle"):
+    def __init__(self, symbol, period="1mo", interval="1d", chart_type="candle", user_id=None):
         super().__init__(timeout=180)
         self.symbol = symbol
         self.period = period
         self.interval = interval
         self.chart_type = chart_type
+        self.user_id = user_id # Owner ID
         
         # Add Select for Timeframe
         self.add_item(TimeSelect(symbol, chart_type))
@@ -97,11 +99,25 @@ class ChartView(discord.ui.View):
         self.add_item(ChartTypeButton("📈 Line", discord.ButtonStyle.secondary, "line", self))
         self.add_item(ChartTypeButton("🕯️ Candle", discord.ButtonStyle.secondary, "candle", self))
 
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if self.user_id:
+            if interaction.user.id != self.user_id:
+                await interaction.response.send_message("❌ This control is not for you.", ephemeral=True)
+                return False
+        return True
+
 class PortfolioView(discord.ui.View):
     def __init__(self, user_id, portfolio_data):
         super().__init__(timeout=180)
-        self.user_id = user_id
+        self.user_id = user_id # Owner ID
         self.portfolio_data = portfolio_data # List of dicts {symbol, quantity, ...}
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if self.user_id:
+            if interaction.user.id != self.user_id:
+                await interaction.response.send_message("❌ This portfolio view is private.", ephemeral=True)
+                return False
+        return True
 
     @discord.ui.button(label="📊 View Performance Chart", style=discord.ButtonStyle.blurple, row=0)
     async def performance_button(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -136,7 +152,8 @@ class PortfolioView(discord.ui.View):
         embed.set_image(url="attachment://chart.png")
         embed.set_footer(text="Period: 1mo | Interval: 1d")
         
-        view = ChartView(symbol, "1mo", "1d", "candle")
+        # Propagate user_id to the new view so it remains private
+        view = ChartView(symbol, "1mo", "1d", "candle", user_id=self.user_id)
         await interaction.followup.send(embed=embed, file=file, view=view)
 
     # Dynamic initialization of select options based on portfolio
@@ -149,3 +166,4 @@ class PortfolioView(discord.ui.View):
             self.select_asset.options = options
         else:
             self.remove_item(self.select_asset)
+

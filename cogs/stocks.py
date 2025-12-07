@@ -91,7 +91,7 @@ class Stocks(commands.Cog):
         embed.set_footer(text=f"Period: {period} | Interval: {interval}")
         
         from utils import ui
-        view = ui.ChartView(symbol, period, interval, chart_type)
+        view = ui.ChartView(symbol, period, interval, chart_type, user_id=ctx.author.id)
         
         await msg.delete() # Remove loading message
         await ctx.send(embed=embed, file=file, view=view)

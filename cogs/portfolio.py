@@ -134,6 +134,16 @@ class Portfolio(commands.Cog):
         view = ui.PortfolioView(ctx.author.id, pf)
         view.add_tickers()
         
+        # Add connected wallets to the display
+        wallets = await db_manager.get_wallets(ctx.author.id)
+        if wallets:
+            wallet_text = ""
+            for w in wallets:
+                addr = w['address']
+                masked = f"{addr[:6]}...{addr[-4:]}"
+                wallet_text += f"**{w['wallet_type'].upper()}**: `{masked}`\n"
+            embed.add_field(name="🔗 Connected Wallets", value=wallet_text, inline=False)
+
         await msg.edit(content="", embed=embed, view=view)
 
     @commands.command()

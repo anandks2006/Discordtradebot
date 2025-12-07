@@ -1,117 +1,134 @@
 from discord.ext import commands
 import discord
-import os
-import asyncio
+import re
 from database import db_manager
-try:
-    from webull import webull
-except ImportError:
-    webull = None
 
-class BrokerSync(commands.Cog):
+class Connections(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self.webull_client = None
 
-    async def get_webull_client(self):
-        if self.webull_client:
-            return self.webull_client
-            
-        username = os.getenv("WEBULL_EMAIL")
-        password = os.getenv("WEBULL_PASSWORD")
-        trade_pin = os.getenv("WEBULL_PIN")
+    @commands.group(invoke_without_command=True)
+    async def connect(self, ctx):
+        """
+        Connect external accounts or wallets.
+        Usage: .connect crypto <type> <address>
+        """
+        embed = discord.Embed(
+            title="🔗 Connect Accounts",
+            description="Securely connect your portfolios to track them automatically.",
+            color=discord.Color.blue()
+        )
+        embed.add_field(
+            name="🪙 Crypto Wallets (Auto)",
+            value=(
+                "Links your public address for secure read-only tracking.\n"
+                "` .connect crypto <chain> <address>`\n"
+                "Supported: `eth`, `sol`, `btc`"
+            ),
+            inline=False
+        )
+        embed.add_field(
+            name="📈 Stock Brokers (Manual)",
+            value=(
+                "For security, we do not ask for broker passwords.\n"
+                "Please add your stock positions manually to track real-time value.\n"
+                "` .add <ticker> <quantity>`\n"
+                "Example: `.add AAPL 10`"
+            ),
+            inline=False
+        )
+        embed.set_footer(text="Your privacy is our priority. No passwords stored.")
+        await ctx.send(embed=embed)
+
+    @connect.command(name="crypto")
+    async def connect_crypto(self, ctx, chain: str, address: str):
+        """
+        Connect a crypto wallet by public address.
+        Usage: .connect crypto eth 0x123...
+        """
+        chain = chain.lower()
+        if chain not in ['eth', 'sol', 'btc']:
+            await ctx.send("❌ Unsupported chain. Use `eth`, `sol`, or `btc`.")
+            return
+
+        # Basic validation
+        valid = False
+        if chain == 'eth':
+            if re.match(r'^0x[a-fA-F0-9]{40}$', address):
+                valid = True
+        elif chain == 'sol':
+            if len(address) > 30 and len(address) < 45: # loose check for base58
+                valid = True
+        elif chain == 'btc':
+            if len(address) > 26 and len(address) < 35:
+                valid = True
         
-        if not username or not password:
-            return None
-            
-        wb = webull()
-        try:
-            # Running login in thread as it might be blocking
-            login_data = await asyncio.to_thread(wb.login, username, password)
-            if 'accessToken' in login_data:
-                # If trade pin is provided, verify it (needed for some details)
-                if trade_pin:
-                    await asyncio.to_thread(wb.get_trade_token, trade_pin)
-                self.webull_client = wb
-                return wb
-            else:
-                return None
-        except Exception as e:
-            print(f"Webull Login Error: {e}")
-            return None
+        if not valid:
+            await ctx.send(f"⚠️ That does not look like a valid {chain.upper()} address.")
+            return
+
+        await db_manager.add_wallet(ctx.author.id, chain, address)
+        
+        embed = discord.Embed(title="✅ Wallet Connected", color=discord.Color.green())
+        embed.description = f"Successfully linked **{chain.upper()}** wallet.\n`{address}`"
+        embed.set_footer(text="This address will be used to track your portfolio.")
+        
+        # Security: Send as ephemeral if slash, but text commands are public.
+        # User requested "so they wont have to give us details" (passwords).
+        # Public address is public, so it's fine.
+        await ctx.send(embed=embed)
+
+    @connect.command(name="broker", aliases=["stock", "stocks"])
+    async def connect_broker(self, ctx):
+        """
+        Guide for tracking stock portfolios.
+        """
+        embed = discord.Embed(title="📈 Stock Portfolio Tracking", color=discord.Color.blue())
+        embed.description = (
+            "**How to track your Stocks:**\n\n"
+            "To keep your account secure, we do not ask for brokerage passwords. "
+            "Instead, you can track your positions manually with real-time price updates.\n\n"
+            "**1. Add a Position:**\n"
+            "` .add <SYMBOL> <QUANTITY>`\n"
+            "Example: `.add TSLA 15` or `.add NVDA 5.5`\n\n"
+            "**2. View Portfolio:**\n"
+            "` .portfolio` (Calculates total value live)\n\n"
+            "**3. Remove a Position:**\n"
+            "` .remove <SYMBOL> <QUANTITY>`"
+        )
+        embed.set_footer(text="Prices are fetched real-time from global markets.")
+        await ctx.send(embed=embed)
 
     @commands.command()
-    async def sync(self, ctx, broker: str = "webull"):
-        """
-        Sync your portfolio with a broker.
-        Usage: .sync webull
-        Requires credentials in .env
-        """
-        broker = broker.lower()
+    async def wallets(self, ctx):
+        """List your connected wallets."""
+        wallets = await db_manager.get_wallets(ctx.author.id)
         
-        if broker == "webull":
-            if webull is None:
-                await ctx.send("❌ Webull library not installed.")
-                return
+        if not wallets:
+            await ctx.send("You have no connected wallets. Use `.connect` to add one.")
+            return
+            
+        embed = discord.Embed(title="👛 Your Wallets", color=discord.Color.purple())
+        for w in wallets:
+            # Mask address for privacy in chat
+            addr = w['address']
+            masked = f"{addr[:6]}...{addr[-4:]}"
+            embed.add_field(name=w['wallet_type'].upper(), value=f"`{masked}`", inline=False)
+            
+        await ctx.send(embed=embed)
 
-            if not os.getenv("WEBULL_EMAIL"):
-                await ctx.send("❌ Please set `WEBULL_EMAIL` and `WEBULL_PASSWORD` in your `.env` file.")
-                return
-
-            msg = await ctx.send("🔄 Connecting to Webull... (This may take a moment)")
-            
-            wb = await self.get_webull_client()
-            if not wb:
-                await msg.edit(content="❌ Failed to login to Webull. Check credentials or MFA settings.")
-                return
-            
-            await msg.edit(content="🔄 Fetching positions...")
-            
-            try:
-                positions = await asyncio.to_thread(wb.get_positions)
-                # positions is usually a list of dicts
-                
-                count = 0
-                for pos in positions:
-                    # Webull returns keys like 'ticker', 'position' (qty), etc.
-                    # Structure depends on library version but typically:
-                    # {'ticker': {'symbol': 'AAPL', ...}, 'position': '10', ...}
-                    try:
-                        symbol = pos.get('ticker', {}).get('symbol')
-                        qty = float(pos.get('position', 0))
-                        
-                        if symbol and qty > 0:
-                            # Add to our local DB
-                            # We treat sync as "add/update"
-                            # Ideally we might want to clear old specific broker positions but we don't track source in DB yet.
-                            # For now, let's just upsert/add. 
-                            # NOTE: This might duplicate if run multiple times if we just 'add'.
-                            # db_manager.add_position adds to existing.
-                            
-                            # To do a true sync, we should probably set the qty exactly?
-                            # Our db_manager currently only has 'add_position' (increment) and 'remove'.
-                            # We should add 'set_position'.
-                            
-                            # Let's assume we want to match:
-                            # A simple way: delete all for this user and re-add all from broker?
-                            # That is destructive if they have manual entries.
-                            
-                            # We use set_position to ensure the bot matches the broker exactly (no duplication on multiple syncs)
-                            await db_manager.set_position(ctx.author.id, symbol, qty)
-                            count += 1
-                    except Exception as loop_e:
-                        print(f"Error parsing position: {loop_e}")
-                        continue
-                
-                embed = discord.Embed(title="✅ Webull Sync Complete", color=discord.Color.green())
-                embed.description = f"Synced **{count}** positions from Webull account."
-                await msg.edit(content="", embed=embed)
-                
-            except Exception as e:
-                await msg.edit(content=f"❌ Error fetching positions: {e}")
-        
+    @commands.command()
+    async def disconnect(self, ctx, type_or_addr: str):
+        """
+        Disconnect a wallet.
+        Usage: .disconnect eth
+        """
+        type_or_addr = type_or_addr.lower()
+        if type_or_addr in ['eth', 'sol', 'btc']:
+            await db_manager.remove_wallet(ctx.author.id, type_or_addr)
+            await ctx.send(f"✅ Disconnected your {type_or_addr.upper()} wallet.")
         else:
-            await ctx.send("❌ Unsupported broker. Currently supporting: `webull`")
+            await ctx.send("Please specify the wallet type to disconnect (e.g. `eth`).")
 
 async def setup(bot):
-    await bot.add_cog(BrokerSync(bot))
+    await bot.add_cog(Connections(bot))

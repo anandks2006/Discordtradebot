@@ -39,7 +39,7 @@ class General(commands.Cog):
                  "`.add <symbol> <qty>` - Add to tracker (e.g. `.add TSLA 2`)\n"
                  "`.remove <symbol> <qty>` - Remove from tracker\n"
                  "`.portfolio` - View real-time value of your assets\n"
-                 "`.sync webull` - Sync with Webull (requires env vars)\n"
+                 "`.connect` - Connect Wallets (Crypto) or Accounts\n"
                  "`.clearpf` - Reset your portfolio"
              ),
              inline=False
