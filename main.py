@@ -52,7 +52,7 @@ async def main():
     async with bot:
         await load_extensions()
         if not TOKEN:
-            print("Error: DISCORD_TOKEN not found in .env")
+            print("Error: DISCORD_TOKEN not found in .env. Please create a .env file with DISCORD_TOKEN=your_token_here")
             return
         await bot.start(TOKEN)
 
