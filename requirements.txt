@@ -1,0 +1,16 @@
+discord.py
+yfinance
+pandas
+matplotlib
+mplfinance
+aiosqlite
+feedparser
+python-dotenv
+beautifulsoup4
+requests
+fake-useragent
+yliveticker
+financedatabase
+websockets
+vaderSentiment
+webull
