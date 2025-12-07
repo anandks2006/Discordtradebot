@@ -7,7 +7,7 @@ from discord.ext import commands
 import asyncio
 from dotenv import load_dotenv
 from database import db_manager
-from utils.crypto_ws import crypto_ws
+
 
 load_dotenv()
 
@@ -16,17 +16,14 @@ TOKEN = os.getenv("DISCORD_TOKEN")
 intents = discord.Intents.default()
 intents.message_content = True
 
-bot = commands.Bot(command_prefix="!", intents=intents)
+
+bot = commands.Bot(command_prefix=".", intents=intents)
 
 @bot.event
 async def on_ready():
     print(f"Logged in as {bot.user.name}")
     await db_manager.init_db()
     print("Database initialized.")
-    
-    # Start Global Crypto WebSocket
-    crypto_ws.start()
-    
     print("Bot is ready!")
 
 @bot.command()
@@ -45,11 +42,9 @@ async def load_extensions():
             print(f"Loaded extension: {filename}")
 
 async def main():
-    # Initialize DB before starting bot to prevent race conditions with background tasks
-    await db_manager.init_db()
-    print("Database initialized.")
     
     async with bot:
+
         await load_extensions()
         if not TOKEN:
             print("Error: DISCORD_TOKEN not found in .env. Please create a .env file with DISCORD_TOKEN=your_token_here")

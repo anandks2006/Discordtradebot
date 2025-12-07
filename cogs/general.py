@@ -17,7 +17,7 @@ class General(commands.Cog):
 
         embed = discord.Embed(
             title="💎 Crypto Trade Terminal",
-            description="Real-time cryptocurrency tracking and portfolio management.",
+            description="Real-time cryptocurrency tracking.",
             color=discord.Color.dark_theme()
         )
         
@@ -25,26 +25,27 @@ class General(commands.Cog):
         
         embed.add_field(
             name="🛠 System", 
-            value="`!ping` - Latency Check\n`!help` - Command List", 
+            value="`.ping` - Latency Check\n`.help` - Command List", 
             inline=False
         )
         embed.add_field(
             name="📊 Market", 
-            value="`!price <coin>` - Real-time Data (e.g. `!price BTC`)\n`!chart <coin>` - Candle Chart (Coming Soon)", 
+            value="`.price <coin>` - Real-time Data (e.g. `.price BTC`)\n`.chart <coin>` - Candle Chart", 
             inline=False
         )
         embed.add_field(
-            name="💼 Portfolio Management", 
-            value=(
-                "`!balance` - Check your cash balance\n"
-                "`!portfolio` - View your holdings and performance\n"
-                "`!buy <symbol> <qty>` - Buy stocks (e.g. `!buy SPY 5`)\n"
-                "`!sell <symbol> <qty>` - Sell stocks"
-            ), 
-            inline=False
+             name="💼 Portfolio Tracker",
+             value=(
+                 "`.add <symbol> <qty>` - Add to tracker (e.g. `.add TSLA 2`)\n"
+                 "`.remove <symbol> <qty>` - Remove from tracker\n"
+                 "`.portfolio` - View real-time value of your assets\n"
+                 "`.sync webull` - Sync with Webull (requires env vars)\n"
+                 "`.clearpf` - Reset your portfolio"
+             ),
+             inline=False
         )
         
-        embed.set_footer(text="Trading Simulator • v1.0")
+        embed.set_footer(text="Crypto Trade Terminal • v1.0")
         
         await ctx.send(embed=embed)
 

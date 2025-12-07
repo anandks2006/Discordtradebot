@@ -8,164 +8,139 @@ class Portfolio(commands.Cog):
         self.bot = bot
 
     @commands.command()
-    async def balance(self, ctx):
-        """Check your current cash balance."""
-        balance = await db_manager.get_user_balance(ctx.author.id)
+    async def add(self, ctx, symbol: str, quantity: float):
+        """Add a stock/crypto to your portfolio tracker. Usage: .add BTC 0.5"""
+        if quantity <= 0:
+            await ctx.send("❌ Quantity must be positive.")
+            return
+
+        msg = await ctx.send(f"🔍 Validating **{symbol}**...")
+
+        # standardizing symbol
+        data = await data_fetcher.get_ticker_details(symbol)
+        if not data:
+            await msg.edit(content=f"❌ Could not find data for **{symbol}**.")
+            return
+
+        # Use the "official" symbol from the data fetcher (e.g. BTC-USD instead of btc)
+        official_symbol = data['symbol']
         
-        embed = discord.Embed(
-            title="💳 Account Balance",
-            color=discord.Color.blue()
-        )
-        embed.add_field(name="Cash Available", value=f"**${balance:,.2f}**")
-        embed.set_footer(text=f"User: {ctx.author.display_name}", icon_url=ctx.author.avatar.url if ctx.author.avatar else None)
+        await db_manager.add_position(ctx.author.id, official_symbol, quantity)
         
-        await ctx.send(embed=embed)
+        embed = discord.Embed(title="✅ Position Added", color=discord.Color.green())
+        embed.description = f"Added **{quantity}** of **{official_symbol}** to your portfolio."
+        embed.set_footer(text=f"Current Price: ${data['price']:,.2f}")
+        
+        await msg.edit(content="", embed=embed)
 
     @commands.command()
+    async def remove(self, ctx, symbol: str, quantity: float):
+        """Remove a stock/crypto from your portfolio tracker. Usage: .remove BTC 0.2"""
+        if quantity <= 0:
+            await ctx.send("❌ Quantity must be positive.")
+            return
+            
+        # We try to guess the symbol formatting if simple usage, but usually it's best to match DB.
+        # Let's just try to upper() it first. 
+        # A more robust way would be to check the DB for fuzzy matches, but simple is good for now.
+        
+        # We do need to handle the case where user stored 'BTC' but inadvertently meant 'BTC-USD' if we forced that earlier.
+        # But my add command forces the official symbol. So the user might type 'btc' and we need to resolve it to 'BTC-USD' again to match the DB key.
+        
+        msg = await ctx.send(f"Processing removal for **{symbol}**...")
+        
+        # Resolve symbol to ensure we match what's in the DB
+        data = await data_fetcher.get_ticker_details(symbol)
+        if data:
+            official_symbol = data['symbol']
+        else:
+            # If we can't look it up, maybe they added a custom one or the API is down? 
+            # Fallback to simple uppercase
+            official_symbol = symbol.upper()
+            
+        await db_manager.remove_position(ctx.author.id, official_symbol, quantity)
+        
+        embed = discord.Embed(title="✅ Position Removed", color=discord.Color.orange())
+        embed.description = f"Removed **{quantity}** of **{official_symbol}** from your portfolio."
+        
+        await msg.edit(content="", embed=embed)
+
+    @commands.command(aliases=['pf'])
     async def portfolio(self, ctx):
-        """View your current stock portfolio."""
+        """View your portfolio value based on real-time data."""
         pf = await db_manager.get_portfolio(ctx.author.id)
-        balance = await db_manager.get_user_balance(ctx.author.id)
         
         if not pf:
             embed = discord.Embed(
                 title="📂 Portfolio Empty",
-                description="You don't own any stocks yet. Use `!buy <symbol> <qty>` to get started!",
+                description="You aren't tracking any assets. Use `.add <symbol> <qty>` to start tracking!",
                 color=discord.Color.light_grey()
             )
             await ctx.send(embed=embed)
             return
 
-        # Create main embed
-        embed = discord.Embed(title=f"📈 {ctx.author.display_name}'s Portfolio", color=discord.Color.blurple())
-        embed.set_thumbnail(url=ctx.author.avatar.url if ctx.author.avatar else None)
+        msg = await ctx.send("🔄 Fetching real-time data for your portfolio...")
+
+        # Extract symbols
+        symbols = [item['symbol'] for item in pf]
+        
+        # Batch fetch prices
+        # Note: get_prices_batch returns a dict keyed by symbol (and ticker)
+        realtime_data = await data_fetcher.get_prices_batch(symbols)
         
         total_value = 0
-        symbols = [item['symbol'] for item in pf]
-        current_data = await data_fetcher.get_prices_batch(symbols)
+        description_lines = []
         
-        portfolio_items = []
+        embed = discord.Embed(title=f"📈 {ctx.author.display_name}'s Portfolio", color=discord.Color.blurple())
+        embed.set_thumbnail(url=ctx.author.avatar.url if ctx.author.avatar else None)
         
         for item in pf:
             sym = item['symbol']
             qty = item['quantity']
-            avg = item['avg_price']
             
-            # Get current price details
-            curr_info = current_data.get(sym, {})
-            curr_price = curr_info.get('price', avg)
+            # Find data
+            data = realtime_data.get(sym)
             
-            market_val = qty * curr_price
-            total_value += market_val
-            
-            pl = (curr_price - avg) * qty
-            pl_percent = ((curr_price - avg) / avg) * 100 if avg > 0 else 0
-            
-            pl_str = f"+${pl:,.2f}" if pl >= 0 else f"-${abs(pl):,.2f}"
-            emoji = "🟢" if pl >= 0 else "🔴"
-            
-            portfolio_items.append(
-                f"**{sym}** (x{qty})\n"
-                f"Avg: `${avg:.2f}` • Curr: `${curr_price:.2f}`\n"
-                f"{emoji} **{pl_str}** (`{pl_percent:+.2f}%`)\n"
-            )
-
-        # Split into chunks if too long (basic handling)
-        description = "\n".join(portfolio_items)
-        if len(description) > 4000:
-            description = description[:3997] + "..."
-            
-        embed.description = description
-        
-        # Summary Fields
-        total_net_worth = total_value + balance
-        embed.add_field(name="💵 Cash Balance", value=f"${balance:,.2f}", inline=True)
-        embed.add_field(name="🏢 Holdings Value", value=f"${total_value:,.2f}", inline=True)
-        embed.add_field(name="💰 Net Worth", value=f"**${total_net_worth:,.2f}**", inline=False)
-        
+            if data:
+                price = data['price']
+                value = price * qty
+                total_value += value
+                
+                change_emoji = "📈" if data['change'] >= 0 else "📉"
+                price_str = f"${price:,.2f}" if price >= 0.01 else f"${price:.6f}"
+                value_str = f"${value:,.2f}"
+                
+                line = (
+                    f"**{sym}** (x{qty:g})\n"
+                    f"Price: `{price_str}` • Value: `{value_str}` {change_emoji}"
+                )
+                description_lines.append(line)
+            else:
+                # Could not fetch data
+                description_lines.append(f"**{sym}** (x{qty:g})\n⚠️ Could not fetch price.")
+                
+        # Split into chunks if too long
+        full_desc = "\n\n".join(description_lines)
+        if len(full_desc) > 4000:
+             full_desc = full_desc[:3997] + "..."
+             
+        embed.description = full_desc
+        embed.add_field(name="💰 Total Portfolio Value", value=f"**${total_value:,.2f}**", inline=False)
+        embed.set_footer(text="Values based on real-time market data.")
         embed.timestamp = discord.utils.utcnow()
-        await ctx.send(embed=embed)
+        
+        # Attach the interactive view
+        from utils import ui
+        view = ui.PortfolioView(ctx.author.id, pf)
+        view.add_tickers()
+        
+        await msg.edit(content="", embed=embed, view=view)
 
     @commands.command()
-    async def buy(self, ctx, symbol: str, quantity: float):
-        """Buy assets. Usage: !buy BTC 0.5"""
-        if quantity <= 0:
-            await ctx.send("Quantity must be positive.")
-            return
-
-        msg = await ctx.send(f"🔄 Processing purchase for **{quantity}** of **{symbol.upper()}**...")
-        
-        # 1. Get Price
-        data = await data_fetcher.get_ticker_details(symbol)
-        if not data:
-            await msg.edit(content="❌ Could not fetch asset price.")
-            return
-            
-        price = data['price']
-        total_cost = price * quantity
-        
-        # 2. Check Balance
-        balance = await db_manager.get_user_balance(ctx.author.id)
-        if balance < total_cost:
-            embed = discord.Embed(
-                title="🚫 Insufficient Funds",
-                description=f"You need **${total_cost:,.2f}** but only have **${balance:,.2f}**.",
-                color=discord.Color.red()
-            )
-            await msg.edit(content="", embed=embed)
-            return
-            
-        # 3. Execute Transaction
-        try:
-            await db_manager.update_user_balance(ctx.author.id, -total_cost)
-            # Use data['ticker'] to ensure we store the correct symbol (e.g., BTC-USD)
-            await db_manager.update_portfolio(ctx.author.id, data['symbol'], quantity, price, 'buy')
-            
-            embed = discord.Embed(title="✅ Buy Order Executed", color=discord.Color.green())
-            embed.description = f"Purchased **{quantity}** of **{data['symbol']}**"
-            embed.add_field(name="Price per Unit", value=f"${price:,.2f}", inline=True)
-            embed.add_field(name="Total Cost", value=f"${total_cost:,.2f}", inline=True)
-            embed.add_field(name="Remaining Cash", value=f"${balance - total_cost:,.2f}", inline=False)
-            
-            await msg.edit(content="", embed=embed)
-        except Exception as e:
-            await msg.edit(content=f"⚠️ Transaction failed: {e}")
-
-    @commands.command()
-    async def sell(self, ctx, symbol: str, quantity: float):
-        """Sell assets. Usage: !sell BTC 0.05"""
-        if quantity <= 0:
-            await ctx.send("Quantity must be positive.")
-            return
-
-        msg = await ctx.send(f"🔄 Processing sale for **{quantity}** of **{symbol.upper()}**...")
-        
-        # 1. Get Price
-        data = await data_fetcher.get_ticker_details(symbol)
-        if not data:
-            await msg.edit(content="❌ Could not fetch asset price.")
-            return
-            
-        price = data['price']
-        total_revenue = price * quantity
-        
-        # 2. Check Ownership & Execute
-        try:
-            await db_manager.update_portfolio(ctx.author.id, data['symbol'], quantity, price, 'sell')
-            await db_manager.update_user_balance(ctx.author.id, total_revenue)
-            new_balance = await db_manager.get_user_balance(ctx.author.id)
-            
-            embed = discord.Embed(title="✅ Sell Order Executed", color=discord.Color.orange())
-            embed.description = f"Sold **{quantity}** of **{data['symbol']}**"
-            embed.add_field(name="Price per Unit", value=f"${price:,.2f}", inline=True)
-            embed.add_field(name="Total Revenue", value=f"${total_revenue:,.2f}", inline=True)
-            embed.add_field(name="New Balance", value=f"${new_balance:,.2f}", inline=False)
-            
-            await msg.edit(content="", embed=embed)
-        except ValueError as ve:
-             await msg.edit(content=f"🚫 Error: {ve}")
-        except Exception as e:
-            await msg.edit(content=f"⚠️ Transaction failed: {e}")
+    async def clearpf(self, ctx):
+        """Clear your entire portfolio tracker."""
+        await db_manager.delete_portfolio(ctx.author.id)
+        await ctx.send("🗑️ Portfolio tracker cleared.")
 
 async def setup(bot):
     await bot.add_cog(Portfolio(bot))

@@ -70,7 +70,7 @@ class Stocks(commands.Cog):
     async def chart(self, ctx, symbol: str, period: str = "1mo", interval: str = "1d"):
         """
         Get a chart for a symbol. 
-        Usage: !chart AAPL [period] [interval]
+        Usage: .chart AAPL [period] [interval]
         Periods: 1d, 5d, 1mo, 3mo, 6mo, 1y, ytd, max
         """
         msg = await ctx.send(f"📊 Generating chart for **{symbol.upper()}** ({period})...")
@@ -90,8 +90,11 @@ class Stocks(commands.Cog):
         embed.set_image(url="attachment://chart.png")
         embed.set_footer(text=f"Period: {period} | Interval: {interval}")
         
+        from utils import ui
+        view = ui.ChartView(symbol, period, interval, chart_type)
+        
         await msg.delete() # Remove loading message
-        await ctx.send(embed=embed, file=file)
+        await ctx.send(embed=embed, file=file, view=view)
 
 async def setup(bot):
     await bot.add_cog(Stocks(bot))
