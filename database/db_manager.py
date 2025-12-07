@@ -33,6 +33,15 @@ async def init_db():
                 crypto_public INTEGER DEFAULT 0
             )
         """)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS alerts (
+                user_id INTEGER,
+                symbol TEXT,
+                condition TEXT,
+                target_price REAL,
+                channel_id INTEGER
+            )
+        """)
         await db.commit()
 
 async def add_position(user_id, symbol, quantity):
@@ -148,3 +157,31 @@ async def update_privacy_settings(user_id, stocks_public=None, crypto_public=Non
             await db.execute(sql, tuple(params))
             
         await db.commit()
+
+async def add_alert(user_id, symbol, condition, price, channel_id):
+    # condition: 'above' or 'below'
+    async with aiosqlite.connect(DB_FILE) as db:
+        await db.execute("""
+            INSERT INTO alerts (user_id, symbol, condition, target_price, channel_id) 
+            VALUES (?, ?, ?, ?, ?)
+        """, (user_id, symbol, condition, price, channel_id))
+        await db.commit()
+
+async def get_all_alerts():
+    async with aiosqlite.connect(DB_FILE) as db:
+        db.row_factory = aiosqlite.Row
+        async with db.execute("SELECT rowid, * FROM alerts") as cursor:
+            rows = await cursor.fetchall()
+            return [dict(row) for row in rows]
+
+async def delete_alert(rowid):
+    async with aiosqlite.connect(DB_FILE) as db:
+        await db.execute("DELETE FROM alerts WHERE rowid = ?", (rowid,))
+        await db.commit()
+
+async def get_user_alerts(user_id):
+    async with aiosqlite.connect(DB_FILE) as db:
+        db.row_factory = aiosqlite.Row
+        async with db.execute("SELECT rowid, * FROM alerts WHERE user_id = ?", (user_id,)) as cursor:
+            rows = await cursor.fetchall()
+            return [dict(row) for row in rows]
