@@ -15,14 +15,36 @@ class General(commands.Cog):
         
         await message.edit(content=f"Pong! :ping_pong:\nLatency: {round(self.bot.latency * 1000)}ms\nAPI: {round((end_time - start_time) * 1000)}ms")
 
-    @commands.command()
-    async def help(self, ctx):
-        """Displays help information."""
-        embed = discord.Embed(title="Trading Bot Help", color=discord.Color.blue())
+        embed = discord.Embed(
+            title="💎 Crypto Trade Terminal",
+            description="Real-time cryptocurrency tracking and portfolio management.",
+            color=discord.Color.dark_theme()
+        )
         
-        embed.add_field(name="General", value="`!ping`, `!help`", inline=False)
-        embed.add_field(name="Stocks", value="`!price <symbol>`", inline=False)
-        embed.add_field(name="Portfolio", value="`!balance`, `!portfolio`, `!buy <sym> <qty>`, `!sell <sym> <qty>`", inline=False)
+        embed.set_thumbnail(url=self.bot.user.avatar.url if self.bot.user.avatar else None)
+        
+        embed.add_field(
+            name="🛠 System", 
+            value="`!ping` - Latency Check\n`!help` - Command List", 
+            inline=False
+        )
+        embed.add_field(
+            name="📊 Market", 
+            value="`!price <coin>` - Real-time Data (e.g. `!price BTC`)\n`!chart <coin>` - Candle Chart (Coming Soon)", 
+            inline=False
+        )
+        embed.add_field(
+            name="💼 Portfolio Management", 
+            value=(
+                "`!balance` - Check your cash balance\n"
+                "`!portfolio` - View your holdings and performance\n"
+                "`!buy <symbol> <qty>` - Buy stocks (e.g. `!buy SPY 5`)\n"
+                "`!sell <symbol> <qty>` - Sell stocks"
+            ), 
+            inline=False
+        )
+        
+        embed.set_footer(text="Trading Simulator • v1.0")
         
         await ctx.send(embed=embed)
 
